@@ -48,6 +48,17 @@ account for. (The real crash turned out to be a Swift trap, which also may not l
 Also note `/tmp/cueprompt-debug.log` gets written by the *test suite*, so a stale log there is not
 evidence about the running app.
 
+## `SFSpeechAudioBufferRecognitionRequest.append` retains the request asynchronously
+
+A weak reference to the request is not nil immediately after `append` returns: SFSpeech hands
+the buffer to an internal queue that keeps the request alive past the caller's autorelease
+pool. `testSwapDuringAppendDoesNotDeallocateInFlightRequest` asserted `weakRequest == nil`
+synchronously and passed for months, then failed on every CI run after a runner image update
+(local runs still passed — pure timing). Poll with a bounded deadline instead; the assertion
+keeps its teeth because a sink that actually retained the request would never release it
+(verified by temporarily making `setRequest(nil)` keep the old reference: the test fails after
+the 5s deadline).
+
 ## A `.cer` from the developer portal cannot sign anything
 
 It is the public certificate only. The private key never leaves the keychain that generated

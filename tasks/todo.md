@@ -24,6 +24,15 @@ cert, team ID match) and pushes the five secrets over stdin. `--dry-run` validat
 the secret table, dry-run verification, and cert rotation.
 - [x] Release notes and README no longer tell users to clear quarantine.
 - [x] `actionlint` + `shellcheck` clean; YAML parses.
+- [x] Five secrets set on the repo; `gh secret list` confirms them.
+- [x] **Found and fixed a pre-existing CI blocker while verifying:**
+      `testSwapDuringAppendDoesNotDeallocateInFlightRequest` failed on every runner because
+      SFSpeech keeps the request alive past the autorelease pool after `append`. Now polls with
+      a 5s deadline; confirmed it still fails if the sink is made to retain. Local `swift test
+      --parallel` passes (119 tests).
+- [x] `.github/workflows/notarize-check.yml` is a temporary branch-only copy of the release
+      pipeline (same steps, publish step removed) used to prove notarization before merging.
+      **Delete it before merge.**
 
 ### Blocked on the certificate private key
 
