@@ -6,11 +6,14 @@ struct SettingsView: View {
 
     var body: some View {
         TabView {
+            GeneralSettingsView(updateController: appState.updateController)
+                .tabItem { Label("General", systemImage: "gearshape") }
+
             AppearanceSettingsView(settings: $appState.settings)
                 .tabItem { Label("Appearance", systemImage: "paintbrush") }
 
             BehaviorSettingsView(settings: $appState.settings)
-                .tabItem { Label("Behavior", systemImage: "gearshape") }
+                .tabItem { Label("Behavior", systemImage: "slider.horizontal.3") }
 
             SpeechSettingsView(
                 settings: $appState.settings,

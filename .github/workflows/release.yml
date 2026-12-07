@@ -160,6 +160,14 @@ jobs:
             cp -R "$bundle" "$APP_BUNDLE/Contents/Resources/"
           done
 
+          # Sparkle is a dynamic framework: SwiftPM links it but does not embed it in a
+          # hand-assembled bundle, and the executable needs an rpath to find it.
+          mkdir -p "$APP_BUNDLE/Contents/Frameworks"
+          ditto "$BIN_DIR/Sparkle.framework" "$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+          if ! grep -q "@executable_path/../Frameworks" <<< "$(otool -l "$APP_BUNDLE/Contents/MacOS/$APP_NAME")"; then
+            install_name_tool -add_rpath @executable_path/../Frameworks "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+          fi
+
           # Generate Info.plist with version
           cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>
@@ -190,6 +198,16 @@ jobs:
               <string>CuePrompt uses speech recognition to match your spoken words to your script. All recognition happens on-device.</string>
               <key>CFBundleIconFile</key>
               <string>AppIcon</string>
+              <key>SUFeedURL</key>
+              <string>https://github.com/amirsalaar/CuePrompt/releases/latest/download/appcast.xml</string>
+              <key>SUPublicEDKey</key>
+              <string>97ttVrA3qY1vzIpr9IHgq9K45fw/0+941eZBPRG2WWs=</string>
+              <key>SUEnableAutomaticChecks</key>
+              <true/>
+              <key>SUScheduledCheckInterval</key>
+              <integer>86400</integer>
+              <key>SUAllowsAutomaticUpdates</key>
+              <false/>
           </dict>
           </plist>
           EOF
@@ -265,21 +283,28 @@ jobs:
           if [ "$SIGNING_MODE" = "notarized" ]; then
             echo "🔏 Signing with Developer ID: $SIGNING_IDENTITY"
             SIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGNING_IDENTITY")
-            NESTED_ARGS=(--force --options runtime --timestamp --sign "$SIGNING_IDENTITY")
+            NESTED_ARGS=(--force --options runtime --timestamp "--preserve-metadata=identifier,entitlements" --sign "$SIGNING_IDENTITY")
           else
             echo "⚠️ No Developer ID — using ad-hoc signing"
             SIGN_ARGS=(--force --sign -)
-            NESTED_ARGS=(--force --sign -)
+            NESTED_ARGS=(--force "--preserve-metadata=identifier,entitlements" --sign -)
           fi
 
-          # Inside-out: nested Mach-O code first, then the bundle that contains it.
+          # Sparkle ships its Autoupdate, Updater.app and XPC services ad-hoc signed and
+          # checks that clients share its team ID, so they are re-signed with our
+          # identity, deepest first, before the framework and then the app.
+          SPARKLE="$APP_BUNDLE/Contents/Frameworks/Sparkle.framework"
+          if [ -d "$SPARKLE" ]; then
+            codesign "${NESTED_ARGS[@]}" "$SPARKLE/Versions/B/Autoupdate"
+            codesign "${NESTED_ARGS[@]}" "$SPARKLE/Versions/B/Updater.app"
+            for xpc in "$SPARKLE/Versions/B/XPCServices/"*.xpc; do
+              codesign "${NESTED_ARGS[@]}" "$xpc"
+            done
+            codesign "${NESTED_ARGS[@]}" "$SPARKLE"
+          fi
+
           # `--deep` is not used for signing because it applies the app's
           # entitlements to nested code.
-          while IFS= read -r -d '' nested; do
-            codesign "${NESTED_ARGS[@]}" "$nested"
-          done < <(find "$APP_BUNDLE/Contents" \
-            \( -name "*.dylib" -o -name "*.framework" -o -name "*.xpc" -o -name "*.app" \) -print0)
-
           codesign "${SIGN_ARGS[@]}" \
             --entitlements "$ENTITLEMENTS" \
             "$APP_BUNDLE"
@@ -331,6 +356,47 @@ jobs:
           # ditto preserves symlinks, xattrs, and the stapled ticket.
           ditto -c -k --keepParent "$APP_BUNDLE" "${APP_NAME}-${VERSION}.zip"
           unzip -l "${APP_NAME}-${VERSION}.zip" | head -5
+
+      # Sparkle's feed is the release asset `appcast.xml`, so the stable URL
+      # releases/latest/download/appcast.xml always points at the newest signed feed.
+      # generate_appcast signs every enclosure with the EdDSA key and rewrites the feed
+      # whenever an archive is added, so it must never be hand-edited.
+      - name: Generate Sparkle appcast
+        if: env.SIGNING_MODE == 'notarized'
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          SPARKLE_VERSION: "2.10.1"
+        run: |
+          set -euo pipefail
+          TOOLS="$RUNNER_TEMP/sparkle"
+          APPCAST_DIR="$RUNNER_TEMP/appcast"
+          mkdir -p "$TOOLS" "$APPCAST_DIR"
+
+          curl -fsSL -o "$RUNNER_TEMP/sparkle.tar.xz" \
+            "https://github.com/sparkle-project/Sparkle/releases/download/$SPARKLE_VERSION/Sparkle-$SPARKLE_VERSION.tar.xz"
+          tar -xJf "$RUNNER_TEMP/sparkle.tar.xz" -C "$TOOLS"
+
+          cp "${APP_NAME}-${VERSION}.zip" "$APPCAST_DIR/"
+
+          KEY_FILE="$RUNNER_TEMP/sparkle-ed25519.key"
+          printf '%s' "$SPARKLE_ED_PRIVATE_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          "$TOOLS/bin/generate_appcast" \
+            --ed-key-file "$KEY_FILE" \
+            --download-url-prefix "https://github.com/${{ github.repository }}/releases/download/v$VERSION/" \
+            --link "https://github.com/${{ github.repository }}" \
+            "$APPCAST_DIR"
+
+          rm -f "$KEY_FILE"
+          cp "$APPCAST_DIR/appcast.xml" appcast.xml
+
+          # The feed is the update trust anchor: fail loudly if it is unsigned.
+          if ! grep -q "sparkle:edSignature" appcast.xml; then
+            echo "::error::appcast.xml has no EdDSA signature"
+            exit 1
+          fi
+          grep -E "sparkle:(version|shortVersionString|edSignature)|<enclosure" appcast.xml
 
       - name: Create DMG
         run: |
@@ -396,7 +462,8 @@ jobs:
           path: |
             CuePrompt-${{ env.VERSION }}.zip
             CuePrompt-${{ env.VERSION }}.dmg
-          if-no-files-found: error
+            appcast.xml
+          if-no-files-found: ignore
 
       - name: Create tag and GitHub Release
         if: env.SIGNING_MODE == 'notarized' && env.DRY_RUN != 'true'
@@ -433,5 +500,6 @@ jobs:
           gh release create "$TAG" \
             "${APP_NAME}-${VERSION}.zip" \
             "${APP_NAME}-${VERSION}.dmg" \
+            appcast.xml \
             --title "$APP_NAME $VERSION" \
             --notes-file /tmp/release-notes.md

@@ -18,6 +18,8 @@ Grab the `.dmg` from the [latest release](https://github.com/amirsalaar/CuePromp
 
 Releases are Developer ID-signed and notarized by Apple, so Gatekeeper opens them without the `sudo xattr -cr` workaround that older versions needed.
 
+CuePrompt checks for updates once a day and prompts when a new version is available; the prompt installs it and restarts the app. Settings → General has the manual check and the auto-check toggle.
+
 On first launch, grant **Microphone** (to hear you) and **Speech Recognition** (to match words to the script). All recognition happens on-device.
 
 ## Build from source
@@ -85,6 +87,6 @@ Further reading: [`CLAUDE.md`](CLAUDE.md) for architecture and conventions, [`DE
 
 ## Releasing
 
-Pushing a non-`.md` change to `main` triggers `.github/workflows/release.yml`: tests, universal build, Developer ID signing, Apple notarization (app and DMG, both stapled), tag `v$VERSION` from the `VERSION` file, and a GitHub Release with the `.zip` and `.dmg`. If the tag already exists the patch version is auto-bumped. Do code work on a branch and merge via PR.
+Pushing a non-`.md` change to `main` triggers `.github/workflows/release.yml`: tests, universal build, Developer ID signing, Apple notarization (app and DMG, both stapled), a signed Sparkle `appcast.xml`, tag `v$VERSION` from the `VERSION` file, and a GitHub Release with the `.zip`, `.dmg` and appcast. If the tag already exists the patch version is auto-bumped. Do code work on a branch and merge via PR.
 
 The job fails closed when the signing secrets are missing, so an unnotarized build can never be published. Setup, secrets, and certificate rotation: [`docs/RELEASE-SIGNING.md`](docs/RELEASE-SIGNING.md). To exercise the whole pipeline without publishing, run the workflow manually with `dry_run=true`.

@@ -1,31 +1,28 @@
 # Todo
 
-## Planned — auto-update + licensing (not started)
+## 2026-12-06 — Sparkle auto-update (branch `feature/sparkle-updater`)
 
-### Updater
-
-Decision needed: **Sparkle 2.10** (recommended) vs a built-in updater.
-
-- [ ] Sparkle path: add the SPM binary dependency, wrap `SPUStandardUpdaterController` in an
-      `@Observable` `UpdateController`, expose "Check for Updates…" in the menu bar and app
-      menu, add a Settings → General tab with the auto-check toggle and current version.
-- [ ] Sparkle Info.plist keys (in `scripts/build.sh`, `.github/workflows/release.yml` and the
-      vestigial root plist): `SUFeedURL`, `SUPublicEDKey`, `SUEnableAutomaticChecks`,
-      `SUScheduledCheckInterval`.
-- [ ] Feed URL: `https://github.com/amirsalaar/CuePrompt/releases/latest/download/appcast.xml`,
-      uploaded as a release asset each run and generated with Sparkle's `generate_appcast`.
-- [ ] EdDSA key pair: public key into Info.plist, private key into the `SPARKLE_ED_PRIVATE_KEY`
-      secret. Losing it means every client has to be replaced manually.
-- [ ] Signing: Sparkle nests `Sparkle.framework/Versions/B/{Autoupdate,Updater.app,XPC/*.xpc}`.
-      The current `find` loop is not depth-ordered, so nested code can be signed before its
-      container. Sort deepest-first and check whether the XPC services need
-      `--preserve-metadata=entitlements`.
-- [ ] Built-in path (alternative): GitHub releases API check, SwiftUI banner in `HomeView`,
-      download the zip, verify with `SecStaticCodeCheckValidity` + team ID + `spctl`, swap the
-      bundle with `ditto`, relaunch through a detached helper. No dependency, more edge cases
-      (running from a DMG, `/Applications` permissions, partial installs).
-- [ ] Note: `0.1.7` has no updater, so the first release that ships one still needs a manual
-      install by existing users.
+- [x] Sparkle 2.10.1 as an SPM binary dependency; `UpdateController` wraps
+      `SPUStandardUpdaterController`, started from the first window's `onAppear` (Sparkle
+      refuses to start before the app finishes launching).
+- [x] Entry points: app menu "Check for Updates…", menu-bar item, and a new Settings → General
+      tab with the version, the auto-check toggle, and the manual check.
+- [x] Info.plist keys in all three locations: `SUFeedURL`, `SUPublicEDKey`,
+      `SUEnableAutomaticChecks`, `SUScheduledCheckInterval` (24h), `SUAllowsAutomaticUpdates=false`
+      so it prompts instead of installing silently.
+- [x] Feed is a release asset: `generate_appcast` signs each enclosure, the workflow uploads
+      `appcast.xml`, and `releases/latest/download/appcast.xml` is the stable `SUFeedURL`.
+- [x] `SPARKLE_ED_PRIVATE_KEY` secret set; the key is also in the login keychain and in
+      `~/Desktop/cueprompt-sparkle-ed25519.key` for the user to move into a password manager.
+- [x] Signing: `build.sh` and the workflow embed `Sparkle.framework`, add the
+      `@executable_path/../Frameworks` rpath, and re-sign `Autoupdate`, `Updater.app` and both
+      XPC services deepest-first with `--preserve-metadata=identifier,entitlements` before the
+      framework and the app. The old generic `find` loop is gone.
+- [x] Local end-to-end proof: served a signed appcast over `127.0.0.1`, launched a 0.1.6 build
+      pointed at it, and Sparkle downloaded 0.2.0, verified the EdDSA signature, ran
+      `Autoupdate`, replaced the bundle and relaunched it (bundle now reports 0.2.0).
+- [ ] CI dry run of the new workflow (embedding + signing + appcast) before merging.
+- [ ] Note: `0.1.7` has no updater, so the release that ships this needs one manual install.
 
 ### Licensing / legal
 
