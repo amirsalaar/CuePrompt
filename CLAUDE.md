@@ -69,7 +69,7 @@ CuePrompt is a macOS-native smart teleprompter. It uses WhisperKit voice recogni
 
 ```bash
 make build           # Release universal binary
-make build-notarize  # Release build (notarization not yet implemented)
+make build-notarize  # Release build (local notarization not implemented; CI notarizes)
 make test            # Run tests (swift test --parallel)
 make install         # Build + install to /Applications
 make clean           # Remove .build/, app bundle, DMG
@@ -84,8 +84,10 @@ make help            # List common targets
 ## CI & Releasing
 
 - `ci.yml` — PRs to `main` run `swift build -c release` and `swift test --parallel`
-- `release.yml` — **any push to `main` touching a non-`.md` file cuts a public release**: tests, universal build, sign + notarize, tag `v$VERSION`, upload .zip + .dmg. If `v$VERSION` already exists it silently auto-bumps the patch.
-- So: branch + PR for all code work. Bump `VERSION` only in the change that should ship.
+- `release.yml` — **any push to `main` touching a non-`.md` file cuts a public release**: tests, universal build, Developer ID sign, notarize + staple app and DMG, tag `v$VERSION`, upload .zip + .dmg. If `v$VERSION` already exists it silently auto-bumps the patch.
+- **Signing fails closed.** Five repo secrets (`DEVELOPER_ID_CERT_BASE64`, `DEVELOPER_ID_CERT_PASSWORD`, `APPLE_ID`, `APPLE_ID_PASSWORD`, `APPLE_TEAM_ID`) must exist or the job stops before tagging. Never weaken this to ship around a missing secret; the whole point is that Gatekeeper accepts the download. Setup and rotation: `docs/RELEASE-SIGNING.md`.
+- `workflow_dispatch` takes `dry_run=true` (build/sign/notarize, artifacts on the run, no tag or release) and `allow_unsigned` (ad-hoc test build, never published). Use `dry_run` to verify signing changes before merging.
+- So: branch + PR for all code work. Bump `VERSION` only in the change that should ship. Because the release fires on merge, have the secrets in place before merging a signing change.
 
 ## Testing / Debugging
 

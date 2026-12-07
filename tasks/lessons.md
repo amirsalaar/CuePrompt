@@ -48,6 +48,55 @@ account for. (The real crash turned out to be a Swift trap, which also may not l
 Also note `/tmp/cueprompt-debug.log` gets written by the *test suite*, so a stale log there is not
 evidence about the running app.
 
+## `spctl --assess --type open` on a DMG checks the DMG's own signature
+
+Notarizing and stapling an unsigned disk image is not enough: `spctl --assess --type open
+--context context:primary-signature` answers `rejected` / `source=no usable signature`. The
+image has to be `codesign --sign "$IDENTITY" --timestamp`ed before it is submitted. (Whisp2's
+DMG is signed but never notarized, so it reports `Unnotarized Developer ID` — a signed image
+with no ticket.)
+
+## `swift build --arch arm64 --arch x86_64` can exit 1 on a good build
+
+SwiftPM 6.1.2 (Xcode 16.4, macOS 15 runners) returns **1** for universal builds while still
+writing a valid binary. Measured on a probe workflow: `build_rc=1`, `lipo -archs` = `x86_64
+arm64`. That is why the release workflow had a bare `|| true` around the build — it hid the
+status instead of explaining it. Validate the artifact (`-f`, `lipo -archs`, later `codesign`)
+and report a nonzero exit as a warning, not as success-by-assumption.
+
+## `SFSpeechAudioBufferRecognitionRequest.append` retains the request asynchronously
+
+A weak reference to the request is not nil immediately after `append` returns: SFSpeech hands
+the buffer to an internal queue that keeps the request alive past the caller's autorelease
+pool. `testSwapDuringAppendDoesNotDeallocateInFlightRequest` asserted `weakRequest == nil`
+synchronously and passed for months, then failed on every CI run after a runner image update
+(local runs still passed — pure timing). Poll with a bounded deadline instead; the assertion
+keeps its teeth because a sink that actually retained the request would never release it
+(verified by temporarily making `setRequest(nil)` keep the old reference: the test fails after
+the 5s deadline).
+
+## A `.cer` from the developer portal cannot sign anything
+
+It is the public certificate only. The private key never leaves the keychain that generated
+the CSR, so CI needs a `.p12` exported from **Keychain Access → My Certificates** (where the
+cert and key are paired). `security find-identity -v -p codesigning` on the export machine is
+the check that the key is actually there. Exporting from the **Certificates** tab, or using
+the downloaded `.cer`, produces a `.p12` that imports but yields no identity.
+
+## `notarytool submit --wait` can exit 0 with `status: Invalid`
+
+Checking the exit code alone will happily publish a rejected build. Assert
+`jq -r .status == "Accepted"` from `--output-format json`, then staple, then
+`stapler validate` and `spctl --assess` — each catches a different failure (no ticket,
+ticket not attached, Gatekeeper still refusing).
+
+## The stapled notarization ticket is a file, not an xattr
+
+`stapler staple` writes `Contents/CodeResources` into the bundle, so `cp -R` into the DMG
+staging dir keeps it (verified against the notarized Whisp2 app: `stapler validate` passes
+after a plain `cp -R`). `ditto` is still the right tool for the release `.zip` because it
+preserves the rest of the bundle metadata.
+
 ## Never push code straight to `main`
 
 `.github/workflows/release.yml` fires on every push to `main` that touches a non-`.md` file: it

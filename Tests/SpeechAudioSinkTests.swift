@@ -1,4 +1,5 @@
 import AVFoundation
+import Foundation
 import Speech
 import XCTest
 
@@ -94,6 +95,16 @@ final class SpeechAudioSinkTests: XCTestCase {
             sink.append(makeBuffer())
             XCTAssertNotNil(weakRequest)
             sink.setRequest(nil)
+        }
+
+        // `append` hands the buffer to SFSpeech's internal queue, which can hold the
+        // request past the caller's autorelease pool — so deallocation is not
+        // synchronous and the immediate check flaked on CI. Waiting it out keeps the
+        // assertion honest: a sink that retained the request would never release it.
+        XCTAssertFalse(sink.hasRequest)
+        let deadline = Date().addingTimeInterval(5)
+        while weakRequest != nil && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
 
         XCTAssertNil(weakRequest, "sink must not retain the request after detaching")

@@ -1,5 +1,68 @@
 # Todo
 
+## 2026-12-06 — Notarized releases (branch `feature/notarized-releases`)
+
+Every release through `v0.1.6` was ad-hoc signed: the repo had **zero** Actions secrets
+(`gh secret list` empty), so `release.yml` fell back to `codesign --sign -` and skipped
+notarization. Users had to run `sudo xattr -cr` from the release notes.
+
+- [x] Rewrote the signing half of `release.yml` after the Whisp2 pipeline (which produced
+the notarized `Whisp2-1.10.1`): throwaway keychain in `$RUNNER_TEMP`, identity extracted by
+**name** not SHA-1, `.p12` deleted right after import, keychain deleted in an `always()`
+step, hardened runtime + secure timestamp, inside-out signing instead of `--deep`.
+- [x] **Fail closed.** Missing secrets now stop the job before any tag or publish instead of
+shipping an ad-hoc build. `workflow_dispatch` takes `dry_run=true` (sign + notarize,
+artifacts on the run, nothing published) and `allow_unsigned` (ad-hoc test build, never
+published).
+- [x] Two notarization submissions: app (so the `.zip` verifies offline) and DMG (so the
+download itself is trusted). Both stapled, both checked with `stapler validate` and
+`spctl --assess`. `notarytool` is asserted on `status: Accepted` because it can exit 0 on
+`Invalid`.
+- [x] `scripts/setup-ci-signing.sh` validates a `.p12` (private key present, Developer ID
+cert, team ID match) and pushes the five secrets over stdin. `--dry-run` validates only.
+- [x] `docs/RELEASE-SIGNING.md` covers app-specific password, both ways to obtain a `.p12`,
+the secret table, dry-run verification, and cert rotation.
+- [x] Release notes and README no longer tell users to clear quarantine.
+- [x] `actionlint` + `shellcheck` clean; YAML parses.
+- [x] Five secrets set on the repo; `gh secret list` confirms them.
+- [x] **Found and fixed a pre-existing CI blocker while verifying:**
+      `testSwapDuringAppendDoesNotDeallocateInFlightRequest` failed on every runner because
+      SFSpeech keeps the request alive past the autorelease pool after `append`. Now polls with
+      a 5s deadline; confirmed it still fails if the sink is made to retain. Local `swift test
+      --parallel` passes (119 tests).
+- [x] `.github/workflows/notarize-check.yml` was a temporary branch-only copy of the release
+      pipeline (publish step removed) used to prove notarization before merging. Deleted again
+      after the green run.
+
+### End-to-end verification (run 47746486202, artifacts downloaded and re-checked locally)
+
+```
+codesign: Authority=Developer ID Application: AMIRSALAR SOJOUDI (95865DATRD), flags=runtime, Timestamp set
+stapler validate (app): The validate action worked!
+stapler validate (dmg): The validate action worked!
+spctl --type execute (app): accepted, source=Notarized Developer ID
+spctl --type open   (dmg): accepted, source=Notarized Developer ID
+```
+
+Two runner-only problems surfaced on the way, both fixed in `release.yml`:
+
+1. `swift build --arch arm64 --arch x86_64` exits **1** on SwiftPM 6.1.2 while writing a valid
+   universal binary (probe: `build_rc=1`, `lipo -archs` = `x86_64 arm64`). The old `|| true`
+   hid this; the step now captures the status, validates the product with `-f` + `lipo`, and
+   reports the exit code as a warning. Note Actions runs steps with `bash -e`, so the status
+   capture needs `set +e` around the build.
+2. `spctl --assess --type open` on the DMG answered `source=no usable signature` until the
+   image was signed. The DMG is now `codesign`ed before notarization.
+
+The certificate private key was supplied as `~/Desktop/Certificates.p12`; the five repo
+secrets are set (`gh secret list`). Certificate expires 2028-01-04.
+
+### Not done deliberately
+
+`make build-notarize` still parses `--notarize` and does nothing (`scripts/build.sh`). Local
+notarization is out of scope here; CI owns it. Either wire it to `notarytool` with a stored
+keychain profile or delete the target so it stops lying.
+
 ## 2026-08-26 — SIGSEGV on the audio render thread (branch `fix/audio-tap-race`)
 
 Crash report from v0.1.5: `EXC_BAD_ACCESS (SIGSEGV)`, `pc: 0x0`, faulting thread

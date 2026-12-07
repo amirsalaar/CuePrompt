@@ -28,8 +28,12 @@ rm -rf CuePrompt.app
 echo "Building for release..."
 swift build -c release --arch arm64 --arch x86_64
 
-if [ ! -f ".build/apple/Products/Release/CuePrompt" ]; then
-  echo "Build failed - binary not found!"
+# Toolchain-dependent (`.build/apple/Products/Release` vs `.build/out/Products/Release`),
+# so ask SwiftPM instead of hardcoding.
+BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+
+if [ ! -f "$BIN_DIR/CuePrompt" ]; then
+  echo "Build failed - binary not found in $BIN_DIR!"
   exit 1
 fi
 
@@ -37,8 +41,14 @@ fi
 echo "Creating app bundle..."
 mkdir -p CuePrompt.app/Contents/{MacOS,Resources}
 
-cp .build/apple/Products/Release/CuePrompt CuePrompt.app/Contents/MacOS/
+cp "$BIN_DIR/CuePrompt" CuePrompt.app/Contents/MacOS/
 chmod +x CuePrompt.app/Contents/MacOS/CuePrompt
+
+# SwiftPM resource bundles (Bundle.module) resolve through Bundle.main.resourceURL,
+# i.e. Contents/Resources, once the binary is inside an app bundle.
+find "$BIN_DIR" -maxdepth 1 -type d -name "*.bundle" -print0 | while IFS= read -r -d '' bundle; do
+  cp -R "$bundle" CuePrompt.app/Contents/Resources/
+done
 
 # Generate app icon from source PNG (shared with the release workflow)
 echo "Generating app icon..."
