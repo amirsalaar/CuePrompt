@@ -36,11 +36,21 @@
       stapled, `SUPublicEDKey`/`SUFeedURL` present, `Updater.app` signed by team `95865DATRD`.
       The live feed at `releases/latest/download/appcast.xml` serves version `019` / `0.1.9`
       with a valid `sparkle:edSignature`.
-- [ ] `0.1.7` and `0.1.8` have no updater, so those installs need one manual update.
+- [x] **Live update proven with real artifacts.** Installed the published notarized
+      `CuePrompt-0.1.9.zip`, launched it, and Sparkle showed "CuePrompt 0.1.10 is now
+      available—you have 0.1.9". Install Update downloaded from the live appcast, verified the
+      EdDSA signature (`OK: EdDSA signature is correct for update`), installed, and relaunched:
+      the bundle then reported `0.1.10` / `0110`.
+- [x] `VERSION` bumped to `0.1.10` (PR #8) and released: run `47758915673`, assets
+      `CuePrompt-0.1.10.zip`, `CuePrompt-0.1.10.dmg`, `appcast.xml`; live feed serves
+      `sparkle:version 0110`.
+- [x] `0.1.7` and `0.1.8` have no updater, so those installs need one manual update.
 - [ ] Follow-up: Sparkle's prompt can appear while presenting. Consider suspending scheduled
       checks in `startPresenting()` and restoring them in `stopPresenting()`.
-- [ ] Open: `VERSION` still reads `0.1.6`; the workflow auto-bumps tags but never syncs the
-      file back, so the next merge will jump to `0.2.0`.
+- [ ] Follow-up: `performSetup()` calls `appState.setup()` before `updateController.start()`.
+      `setup()` touches `~/Documents/Models`, so the first-launch Documents permission prompt
+      blocks Sparkle from starting until it is answered. Start the updater first.
+- [ ] Next release auto-bumps to `0.1.11` (`VERSION` now matches the latest tag).
 
 ### Licensing / legal
 
