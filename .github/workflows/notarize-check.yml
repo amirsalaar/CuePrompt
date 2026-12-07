@@ -1,0 +1,364 @@
+name: Notarize check (branch only, never publishes)
+
+# Release model
+#
+#   Push to main touching a non-markdown file → test, build, sign, notarize,
+#   tag v$VERSION, publish. If the tag already exists the patch is auto-bumped.
+#
+#   workflow_dispatch is the verification path:
+#     dry_run=true      build, sign, notarize, attach artifacts to the run, but
+#                       do not tag or publish
+#     allow_unsigned    ad-hoc sign without a Developer ID; never published
+#
+#   Signing fails closed. Without the Developer ID certificate and the Apple
+#   notarization secrets the job stops instead of shipping an ad-hoc build that
+#   Gatekeeper rejects. Setup: docs/RELEASE-SIGNING.md.
+
+on:
+  push:
+    branches:
+      - feature/notarized-releases
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build, sign and notarize without tagging or publishing"
+        type: boolean
+        default: false
+      allow_unsigned:
+        description: "Ad-hoc sign without Developer ID (test builds only, never published)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: macos-15
+    env:
+      APP_NAME: CuePrompt
+      APP_BUNDLE: CuePrompt.app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Signing mode is resolved once, up front, and exported through GITHUB_ENV
+      # so every later step branches on one value. Missing secrets are a hard
+      # failure: an unnotarized build must never reach a public release.
+      - name: Resolve signing mode
+        env:
+          CERT: ${{ secrets.DEVELOPER_ID_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD_SECRET: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+          ALLOW_UNSIGNED: ${{ inputs.allow_unsigned }}
+        run: |
+          set -euo pipefail
+          echo "DRY_RUN=${{ inputs.dry_run == true }}" >> "$GITHUB_ENV"
+
+          if [[ -n "$CERT" && -n "$CERT_PASSWORD" && -n "$APPLE_ID_SECRET" \
+                && -n "$APPLE_ID_PASSWORD_SECRET" && -n "$APPLE_TEAM_ID_SECRET" ]]; then
+            echo "SIGNING_MODE=notarized" >> "$GITHUB_ENV"
+            echo "✅ Signing mode: notarized"
+          elif [[ "$ALLOW_UNSIGNED" == "true" ]]; then
+            echo "SIGNING_MODE=adhoc" >> "$GITHUB_ENV"
+            echo "::warning::Ad-hoc signing requested. This build will not pass Gatekeeper and will not be published."
+          else
+            echo "::error::Missing Developer ID / notarization secrets. Refusing to publish an unnotarized release. See docs/RELEASE-SIGNING.md."
+            exit 1
+          fi
+
+      - name: Resolve release version
+        run: |
+          set -euo pipefail
+          FILE_VERSION="$(cat VERSION | tr -d '[:space:]')"
+          TAG="v$FILE_VERSION"
+
+          if [ -n "$(git tag -l "$TAG")" ]; then
+            echo "ℹ️ Tag $TAG already exists — auto-bumping patch version"
+            MAJOR=$(echo "$FILE_VERSION" | cut -d. -f1)
+            MINOR=$(echo "$FILE_VERSION" | cut -d. -f2)
+            PATCH=$(echo "$FILE_VERSION" | cut -d. -f3)
+            PATCH=$((PATCH + 1))
+            NEW_VERSION="$MAJOR.$MINOR.$PATCH"
+            while [ -n "$(git tag -l "v$NEW_VERSION")" ]; do
+              PATCH=$((PATCH + 1))
+              NEW_VERSION="$MAJOR.$MINOR.$PATCH"
+            done
+            echo "VERSION=$NEW_VERSION" >> "$GITHUB_ENV"
+            echo "🚀 Auto-bumped to $NEW_VERSION"
+          else
+            echo "VERSION=$FILE_VERSION" >> "$GITHUB_ENV"
+            echo "🚀 Will release $TAG"
+          fi
+
+      - name: Run tests
+        run: swift test --parallel
+
+      # The universal product directory is toolchain-dependent (`.build/apple/
+      # Products/Release` on older SwiftPM, `.build/out/Products/Release` on
+      # newer), so it is asked for instead of hardcoded.
+      - name: Build universal binary
+        run: |
+          set -euo pipefail
+          swift build -c release --arch arm64 --arch x86_64
+          BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+          if [ ! -f "$BIN_DIR/$APP_NAME" ]; then
+            echo "::error::Binary not found in $BIN_DIR"
+            exit 1
+          fi
+          echo "BIN_DIR=$BIN_DIR" >> "$GITHUB_ENV"
+          echo "✅ Binary built: $(file "$BIN_DIR/$APP_NAME")"
+
+      - name: Create app bundle
+        run: |
+          set -euo pipefail
+          BUILD_NUMBER="${VERSION//./}"
+
+          mkdir -p "$APP_BUNDLE/Contents/"{MacOS,Resources}
+
+          cp "$BIN_DIR/$APP_NAME" "$APP_BUNDLE/Contents/MacOS/"
+          chmod +x "$APP_BUNDLE/Contents/MacOS/$APP_NAME"
+
+          # Copy SwiftPM resource bundles
+          find "$BIN_DIR" -maxdepth 1 -type d -name "*.bundle" -print0 | while IFS= read -r -d '' bundle; do
+            cp -R "$bundle" "$APP_BUNDLE/Contents/Resources/"
+          done
+
+          # Generate Info.plist with version
+          cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+              <key>CFBundleDevelopmentRegion</key>
+              <string>en</string>
+              <key>CFBundleExecutable</key>
+              <string>$APP_NAME</string>
+              <key>CFBundleIdentifier</key>
+              <string>com.cueprompt.app</string>
+              <key>CFBundleInfoDictionaryVersion</key>
+              <string>6.0</string>
+              <key>CFBundleName</key>
+              <string>$APP_NAME</string>
+              <key>CFBundlePackageType</key>
+              <string>APPL</string>
+              <key>CFBundleShortVersionString</key>
+              <string>$VERSION</string>
+              <key>CFBundleVersion</key>
+              <string>$BUILD_NUMBER</string>
+              <key>LSMinimumSystemVersion</key>
+              <string>14.0</string>
+              <key>NSMicrophoneUsageDescription</key>
+              <string>CuePrompt uses your microphone to scroll your script as you speak. Audio is processed entirely on your device.</string>
+              <key>NSSpeechRecognitionUsageDescription</key>
+              <string>CuePrompt uses speech recognition to match your spoken words to your script. All recognition happens on-device.</string>
+              <key>CFBundleIconFile</key>
+              <string>AppIcon</string>
+          </dict>
+          </plist>
+          EOF
+
+          plutil -lint "$APP_BUNDLE/Contents/Info.plist"
+
+      # Info.plist declares CFBundleIconFile=AppIcon, so the .icns must exist or the
+      # published app falls back to the generic icon. Must run before signing, or the
+      # icon lands outside the signature.
+      - name: Generate app icon
+        run: |
+          set -euo pipefail
+          scripts/make-icon.sh "$APP_BUNDLE/Contents/Resources"
+          test -f "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+
+      # Certificate import lives in its own throwaway keychain in $RUNNER_TEMP so
+      # nothing survives the job and no other step can reach the private key
+      # without unlocking it.
+      - name: Import Developer ID certificate
+        if: env.SIGNING_MODE == 'notarized'
+        env:
+          CERT_BASE64: ${{ secrets.DEVELOPER_ID_CERT_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/build.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          CERT_PATH="$RUNNER_TEMP/developer-id.p12"
+
+          printf '%s' "$CERT_BASE64" | base64 --decode > "$CERT_PATH"
+          chmod 600 "$CERT_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+
+          security import "$CERT_PATH" \
+            -P "$CERT_PASSWORD" \
+            -A -t cert -f pkcs12 \
+            -k "$KEYCHAIN"
+
+          security set-key-partition-list \
+            -S apple-tool:,apple: \
+            -s -k "$KEYCHAIN_PASSWORD" \
+            "$KEYCHAIN" > /dev/null
+
+          # shellcheck disable=SC2046 # word splitting is intended: one arg per existing keychain
+          security list-keychains -d user -s "$KEYCHAIN" \
+            $(security list-keychains -d user | tr -d '"')
+
+          rm -f "$CERT_PATH"
+
+          # sed extracts the identity *name*; `awk '{print $2}'` would yield the
+          # SHA-1 hash, which codesign accepts but which hides typos in the name.
+          IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | sed -n 's/.*"\(Developer ID Application[^"]*\)".*/\1/p' \
+            | head -1)
+
+          if [ -z "$IDENTITY" ]; then
+            echo "::error::No Developer ID Application identity in the imported .p12. The certificate may have been exported without its private key."
+            security find-identity -v -p codesigning "$KEYCHAIN"
+            exit 1
+          fi
+
+          echo "SIGNING_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+          echo "✅ Developer ID certificate imported: $IDENTITY"
+
+      - name: Code sign
+        run: |
+          set -euo pipefail
+          ENTITLEMENTS="Entitlements/CuePrompt.entitlements"
+
+          if [ "$SIGNING_MODE" = "notarized" ]; then
+            echo "🔏 Signing with Developer ID: $SIGNING_IDENTITY"
+            SIGN_ARGS=(--force --options runtime --timestamp --sign "$SIGNING_IDENTITY")
+            NESTED_ARGS=(--force --options runtime --timestamp --sign "$SIGNING_IDENTITY")
+          else
+            echo "⚠️ No Developer ID — using ad-hoc signing"
+            SIGN_ARGS=(--force --sign -)
+            NESTED_ARGS=(--force --sign -)
+          fi
+
+          # Inside-out: nested Mach-O code first, then the bundle that contains it.
+          # `--deep` is not used for signing because it applies the app's
+          # entitlements to nested code.
+          while IFS= read -r -d '' nested; do
+            codesign "${NESTED_ARGS[@]}" "$nested"
+          done < <(find "$APP_BUNDLE/Contents" \
+            \( -name "*.dylib" -o -name "*.framework" -o -name "*.xpc" -o -name "*.app" \) -print0)
+
+          codesign "${SIGN_ARGS[@]}" \
+            --entitlements "$ENTITLEMENTS" \
+            "$APP_BUNDLE"
+
+          codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+      # Two submissions: the app gets its own ticket (so the .zip verifies
+      # offline) and the DMG gets one too (so Gatekeeper accepts the download).
+      - name: Notarize and staple
+        if: env.SIGNING_MODE == 'notarized'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+
+          # notarytool can exit 0 with status Invalid, so the status is asserted
+          # explicitly rather than trusting the exit code.
+          submit() {
+            local artifact="$1"
+            local result
+            result=$(xcrun notarytool submit "$artifact" \
+              --apple-id "$APPLE_ID" \
+              --password "$APPLE_ID_PASSWORD" \
+              --team-id "$APPLE_TEAM_ID" \
+              --wait \
+              --output-format json)
+            echo "$result"
+            if [ "$(echo "$result" | jq -r '.status')" != "Accepted" ]; then
+              echo "::error::Notarization rejected $artifact"
+              exit 1
+            fi
+          }
+
+          echo "📤 Submitting app for notarization..."
+          ditto -c -k --keepParent "$APP_BUNDLE" "$RUNNER_TEMP/app-notarize.zip"
+          submit "$RUNNER_TEMP/app-notarize.zip"
+          rm -f "$RUNNER_TEMP/app-notarize.zip"
+
+          xcrun stapler staple "$APP_BUNDLE"
+          xcrun stapler validate "$APP_BUNDLE"
+          spctl --assess --type execute --verbose=2 "$APP_BUNDLE"
+          echo "✅ App notarized and stapled"
+
+      - name: Create zip
+        run: |
+          set -euo pipefail
+          # ditto preserves symlinks, xattrs, and the stapled ticket.
+          ditto -c -k --keepParent "$APP_BUNDLE" "${APP_NAME}-${VERSION}.zip"
+          unzip -l "${APP_NAME}-${VERSION}.zip" | head -5
+
+      - name: Create DMG
+        run: |
+          set -euo pipefail
+          STAGING=$(mktemp -d)
+          cp -R "$APP_BUNDLE" "$STAGING/"
+          ln -s /Applications "$STAGING/Applications"
+          hdiutil create \
+            -volname "$APP_NAME" \
+            -srcfolder "$STAGING" \
+            -ov -format UDZO \
+            "${APP_NAME}-${VERSION}.dmg"
+          rm -rf "$STAGING"
+
+      - name: Notarize and staple DMG
+        if: env.SIGNING_MODE == 'notarized'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_ID_PASSWORD: ${{ secrets.APPLE_ID_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -euo pipefail
+          DMG="${APP_NAME}-${VERSION}.dmg"
+
+          RESULT=$(xcrun notarytool submit "$DMG" \
+            --apple-id "$APPLE_ID" \
+            --password "$APPLE_ID_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" \
+            --wait \
+            --output-format json)
+          echo "$RESULT"
+          if [ "$(echo "$RESULT" | jq -r '.status')" != "Accepted" ]; then
+            echo "::error::Notarization rejected $DMG"
+            exit 1
+          fi
+
+          xcrun stapler staple "$DMG"
+          xcrun stapler validate "$DMG"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$DMG"
+          echo "✅ DMG notarized and stapled"
+
+      - name: Clean up signing keychain
+        if: always() && env.SIGNING_MODE == 'notarized'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+          rm -f "$RUNNER_TEMP/developer-id.p12" || true
+
+      # Manual runs keep their artifacts on the run instead of publishing.
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuePrompt-${{ env.VERSION }}-${{ env.SIGNING_MODE }}
+          path: |
+            CuePrompt-${{ env.VERSION }}.zip
+            CuePrompt-${{ env.VERSION }}.dmg
+          if-no-files-found: ignore
+
