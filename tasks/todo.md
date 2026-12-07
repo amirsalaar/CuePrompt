@@ -57,6 +57,19 @@ Two runner-only problems surfaced on the way, both fixed in `release.yml`:
 The certificate private key was supplied as `~/Desktop/Certificates.p12`; the five repo
 secrets are set (`gh secret list`). Certificate expires 2028-01-04.
 
+### Shipped
+
+PR #6 merged; release run `47750225297` published **v0.1.7** (not a prerelease). The published
+DMG was downloaded and re-verified: signed, stapled, `spctl` accepted with `source=Notarized
+Developer ID`, and the app inside it is stapled and accepted too. Release notes no longer
+mention `xattr`.
+
+### Open
+
+`VERSION` still reads `0.1.6` while `v0.1.7` is published — the workflow auto-bumps but never
+syncs the file back (Whisp2 syncs it to main in a `[skip ci]` commit). Harmless because the
+bump loop skips existing tags, but the file now lags one release.
+
 ### Not done deliberately
 
 `make build-notarize` still parses `--notarize` and does nothing (`scripts/build.sh`). Local
