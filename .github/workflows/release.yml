@@ -335,6 +335,7 @@ jobs:
       - name: Create DMG
         run: |
           set -euo pipefail
+          DMG="${APP_NAME}-${VERSION}.dmg"
           STAGING=$(mktemp -d)
           cp -R "$APP_BUNDLE" "$STAGING/"
           ln -s /Applications "$STAGING/Applications"
@@ -342,8 +343,16 @@ jobs:
             -volname "$APP_NAME" \
             -srcfolder "$STAGING" \
             -ov -format UDZO \
-            "${APP_NAME}-${VERSION}.dmg"
+            "$DMG"
           rm -rf "$STAGING"
+
+          # The DMG itself has to be signed for Gatekeeper to assess it: notarizing an
+          # unsigned image still yields `source=no usable signature` from
+          # `spctl --assess --type open`.
+          if [ "$SIGNING_MODE" = "notarized" ]; then
+            codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$DMG"
+            codesign --verify --verbose=2 "$DMG"
+          fi
 
       - name: Notarize and staple DMG
         if: env.SIGNING_MODE == 'notarized'

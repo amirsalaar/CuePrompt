@@ -48,6 +48,14 @@ account for. (The real crash turned out to be a Swift trap, which also may not l
 Also note `/tmp/cueprompt-debug.log` gets written by the *test suite*, so a stale log there is not
 evidence about the running app.
 
+## `spctl --assess --type open` on a DMG checks the DMG's own signature
+
+Notarizing and stapling an unsigned disk image is not enough: `spctl --assess --type open
+--context context:primary-signature` answers `rejected` / `source=no usable signature`. The
+image has to be `codesign --sign "$IDENTITY" --timestamp`ed before it is submitted. (Whisp2's
+DMG is signed but never notarized, so it reports `Unnotarized Developer ID` — a signed image
+with no ticket.)
+
 ## `swift build --arch arm64 --arch x86_64` can exit 1 on a good build
 
 SwiftPM 6.1.2 (Xcode 16.4, macOS 15 runners) returns **1** for universal builds while still
