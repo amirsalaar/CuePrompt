@@ -30,20 +30,32 @@ the secret table, dry-run verification, and cert rotation.
       SFSpeech keeps the request alive past the autorelease pool after `append`. Now polls with
       a 5s deadline; confirmed it still fails if the sink is made to retain. Local `swift test
       --parallel` passes (119 tests).
-- [x] `.github/workflows/notarize-check.yml` is a temporary branch-only copy of the release
-      pipeline (same steps, publish step removed) used to prove notarization before merging.
-      **Delete it before merge.**
+- [x] `.github/workflows/notarize-check.yml` was a temporary branch-only copy of the release
+      pipeline (publish step removed) used to prove notarization before merging. Deleted again
+      after the green run.
 
-### Blocked on the certificate private key
+### End-to-end verification (run 47746486202, artifacts downloaded and re-checked locally)
 
-The downloaded `~/Downloads/developerID_application.cer` is public-only (Team `95865DATRD`,
-valid to 2028-01-04) and cannot sign. The matching private key lives on the machine that
-signed Whisp2, so the `.p12` has to be exported there (Keychain Access → My Certificates) or
-a new Developer ID Application cert created from a CSR generated on this machine. Also still
-needed: an app-specific password for `amirsalaar@gmail.com`.
+```
+codesign: Authority=Developer ID Application: AMIRSALAR SOJOUDI (95865DATRD), flags=runtime, Timestamp set
+stapler validate (app): The validate action worked!
+stapler validate (dmg): The validate action worked!
+spctl --type execute (app): accepted, source=Notarized Developer ID
+spctl --type open   (dmg): accepted, source=Notarized Developer ID
+```
 
-Once the `.p12` exists: `scripts/setup-ci-signing.sh --p12 … --apple-id amirsalaar@gmail.com
---team-id 95865DATRD`, then `gh workflow run release.yml -f dry_run=true`, then merge.
+Two runner-only problems surfaced on the way, both fixed in `release.yml`:
+
+1. `swift build --arch arm64 --arch x86_64` exits **1** on SwiftPM 6.1.2 while writing a valid
+   universal binary (probe: `build_rc=1`, `lipo -archs` = `x86_64 arm64`). The old `|| true`
+   hid this; the step now captures the status, validates the product with `-f` + `lipo`, and
+   reports the exit code as a warning. Note Actions runs steps with `bash -e`, so the status
+   capture needs `set +e` around the build.
+2. `spctl --assess --type open` on the DMG answered `source=no usable signature` until the
+   image was signed. The DMG is now `codesign`ed before notarization.
+
+The certificate private key was supplied as `~/Desktop/Certificates.p12`; the five repo
+secrets are set (`gh secret list`). Certificate expires 2028-01-04.
 
 ### Not done deliberately
 
