@@ -30,8 +30,17 @@
 - [x] `paths-ignore` widened from `*.md` to `**/*.md`: the earlier value only matched
       root-level markdown, so the docs-only commit `a90aa88` cut an unintended **v0.1.8**
       (notarized, but without the updater).
-- [ ] Note: `0.1.7` and `0.1.8` have no updater, so the release that ships this needs one
-      manual install.
+- [x] **Shipped.** PR #7 merged; release run `47754993154` published **v0.1.9** with
+      `CuePrompt-0.1.9.zip`, `CuePrompt-0.1.9.dmg` and `appcast.xml`. The published zip was
+      re-checked: signature valid, `spctl` = `accepted, source=Notarized Developer ID`,
+      stapled, `SUPublicEDKey`/`SUFeedURL` present, `Updater.app` signed by team `95865DATRD`.
+      The live feed at `releases/latest/download/appcast.xml` serves version `019` / `0.1.9`
+      with a valid `sparkle:edSignature`.
+- [ ] `0.1.7` and `0.1.8` have no updater, so those installs need one manual update.
+- [ ] Follow-up: Sparkle's prompt can appear while presenting. Consider suspending scheduled
+      checks in `startPresenting()` and restoring them in `stopPresenting()`.
+- [ ] Open: `VERSION` still reads `0.1.6`; the workflow auto-bumps tags but never syncs the
+      file back, so the next merge will jump to `0.2.0`.
 
 ### Licensing / legal
 
