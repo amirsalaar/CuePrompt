@@ -1,5 +1,47 @@
 # Todo
 
+## 2026-12-06 — Notarized releases (branch `feature/notarized-releases`)
+
+Every release through `v0.1.6` was ad-hoc signed: the repo had **zero** Actions secrets
+(`gh secret list` empty), so `release.yml` fell back to `codesign --sign -` and skipped
+notarization. Users had to run `sudo xattr -cr` from the release notes.
+
+- [x] Rewrote the signing half of `release.yml` after the Whisp2 pipeline (which produced
+the notarized `Whisp2-1.10.1`): throwaway keychain in `$RUNNER_TEMP`, identity extracted by
+**name** not SHA-1, `.p12` deleted right after import, keychain deleted in an `always()`
+step, hardened runtime + secure timestamp, inside-out signing instead of `--deep`.
+- [x] **Fail closed.** Missing secrets now stop the job before any tag or publish instead of
+shipping an ad-hoc build. `workflow_dispatch` takes `dry_run=true` (sign + notarize,
+artifacts on the run, nothing published) and `allow_unsigned` (ad-hoc test build, never
+published).
+- [x] Two notarization submissions: app (so the `.zip` verifies offline) and DMG (so the
+download itself is trusted). Both stapled, both checked with `stapler validate` and
+`spctl --assess`. `notarytool` is asserted on `status: Accepted` because it can exit 0 on
+`Invalid`.
+- [x] `scripts/setup-ci-signing.sh` validates a `.p12` (private key present, Developer ID
+cert, team ID match) and pushes the five secrets over stdin. `--dry-run` validates only.
+- [x] `docs/RELEASE-SIGNING.md` covers app-specific password, both ways to obtain a `.p12`,
+the secret table, dry-run verification, and cert rotation.
+- [x] Release notes and README no longer tell users to clear quarantine.
+- [x] `actionlint` + `shellcheck` clean; YAML parses.
+
+### Blocked on the certificate private key
+
+The downloaded `~/Downloads/developerID_application.cer` is public-only (Team `95865DATRD`,
+valid to 2028-01-04) and cannot sign. The matching private key lives on the machine that
+signed Whisp2, so the `.p12` has to be exported there (Keychain Access → My Certificates) or
+a new Developer ID Application cert created from a CSR generated on this machine. Also still
+needed: an app-specific password for `amirsalaar@gmail.com`.
+
+Once the `.p12` exists: `scripts/setup-ci-signing.sh --p12 … --apple-id amirsalaar@gmail.com
+--team-id 95865DATRD`, then `gh workflow run release.yml -f dry_run=true`, then merge.
+
+### Not done deliberately
+
+`make build-notarize` still parses `--notarize` and does nothing (`scripts/build.sh`). Local
+notarization is out of scope here; CI owns it. Either wire it to `notarytool` with a stored
+keychain profile or delete the target so it stops lying.
+
 ## 2026-08-26 — SIGSEGV on the audio render thread (branch `fix/audio-tap-race`)
 
 Crash report from v0.1.5: `EXC_BAD_ACCESS (SIGSEGV)`, `pc: 0x0`, faulting thread

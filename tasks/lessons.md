@@ -48,6 +48,28 @@ account for. (The real crash turned out to be a Swift trap, which also may not l
 Also note `/tmp/cueprompt-debug.log` gets written by the *test suite*, so a stale log there is not
 evidence about the running app.
 
+## A `.cer` from the developer portal cannot sign anything
+
+It is the public certificate only. The private key never leaves the keychain that generated
+the CSR, so CI needs a `.p12` exported from **Keychain Access → My Certificates** (where the
+cert and key are paired). `security find-identity -v -p codesigning` on the export machine is
+the check that the key is actually there. Exporting from the **Certificates** tab, or using
+the downloaded `.cer`, produces a `.p12` that imports but yields no identity.
+
+## `notarytool submit --wait` can exit 0 with `status: Invalid`
+
+Checking the exit code alone will happily publish a rejected build. Assert
+`jq -r .status == "Accepted"` from `--output-format json`, then staple, then
+`stapler validate` and `spctl --assess` — each catches a different failure (no ticket,
+ticket not attached, Gatekeeper still refusing).
+
+## The stapled notarization ticket is a file, not an xattr
+
+`stapler staple` writes `Contents/CodeResources` into the bundle, so `cp -R` into the DMG
+staging dir keeps it (verified against the notarized Whisp2 app: `stapler validate` passes
+after a plain `cp -R`). `ditto` is still the right tool for the release `.zip` because it
+preserves the rest of the bundle metadata.
+
 ## Never push code straight to `main`
 
 `.github/workflows/release.yml` fires on every push to `main` that touches a non-`.md` file: it
