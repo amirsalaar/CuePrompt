@@ -1,5 +1,65 @@
 # Todo
 
+## 2026-12-06 — Sparkle auto-update (branch `feature/sparkle-updater`)
+
+- [x] Sparkle 2.10.1 as an SPM binary dependency; `UpdateController` wraps
+      `SPUStandardUpdaterController`, started from the first window's `onAppear` (Sparkle
+      refuses to start before the app finishes launching).
+- [x] Entry points: app menu "Check for Updates…", menu-bar item, and a new Settings → General
+      tab with the version, the auto-check toggle, and the manual check.
+- [x] Info.plist keys in all three locations: `SUFeedURL`, `SUPublicEDKey`,
+      `SUEnableAutomaticChecks`, `SUScheduledCheckInterval` (24h), `SUAllowsAutomaticUpdates=false`
+      so it prompts instead of installing silently.
+- [x] Feed is a release asset: `generate_appcast` signs each enclosure, the workflow uploads
+      `appcast.xml`, and `releases/latest/download/appcast.xml` is the stable `SUFeedURL`.
+- [x] `SPARKLE_ED_PRIVATE_KEY` secret set; the key is also in the login keychain and in
+      `~/Desktop/cueprompt-sparkle-ed25519.key` for the user to move into a password manager.
+- [x] Signing: `build.sh` and the workflow embed `Sparkle.framework`, add the
+      `@executable_path/../Frameworks` rpath, and re-sign `Autoupdate`, `Updater.app` and both
+      XPC services deepest-first with `--preserve-metadata=identifier,entitlements` before the
+      framework and the app. The old generic `find` loop is gone.
+- [x] Local end-to-end proof: served a signed appcast over `127.0.0.1`, launched a 0.1.6 build
+      pointed at it, and Sparkle downloaded 0.2.0, verified the EdDSA signature, ran
+      `Autoupdate`, replaced the bundle and relaunched it (bundle now reports 0.2.0).
+- [x] CI dry run `47753098817` green (0.1.9 build, not published). Artifacts checked locally:
+      `Sparkle.framework` embedded, `@executable_path/../Frameworks` rpath present,
+      `Autoupdate`/`Updater.app`/`Installer.xpc`/framework all signed by
+      `Developer ID Application: AMIRSALAR SOJOUDI (95865DATRD)`, app stapled and
+      `spctl` = `accepted, source=Notarized Developer ID`, `appcast.xml` carries
+      `sparkle:edSignature` and the right `sparkle:version`/`shortVersionString`.
+- [x] `paths-ignore` widened from `*.md` to `**/*.md`: the earlier value only matched
+      root-level markdown, so the docs-only commit `a90aa88` cut an unintended **v0.1.8**
+      (notarized, but without the updater).
+- [ ] Note: `0.1.7` and `0.1.8` have no updater, so the release that ships this needs one
+      manual install.
+
+### Licensing / legal
+
+- [ ] **Blocker: upstream has no license.** `jacobsurber/CuePrompt` contains no LICENSE and the
+      fork is 21 commits ahead of it, with Jacob's original implementation still the bulk of
+      `Sources/`. No license means all rights reserved, so publishing derivative binaries is
+      unlicensed use, and the Developer Program License Agreement has you represent that you
+      hold the rights to what you sign. His other repos (`Whisp`, `whisp2`) are MIT, so ask him
+      to license this one too, or get written permission, or replace the code.
+- [ ] Add a LICENSE to this repo once the above is resolved (MIT matches his other projects;
+      Apache-2.0 adds an explicit patent grant).
+- [ ] `THIRD-PARTY-NOTICES.md`: MIT (WhisperKit, yyjson, Sparkle) and Apache-2.0
+      (swift-transformers, swift-jinja, swift-crypto, swift-asn1, swift-collections,
+      swift-argument-parser). Apache-2.0 §4 also requires propagating `NOTICE.txt`
+      (swift-crypto, swift-asn1 have one). Bundle the file in `Contents/Resources` and link it
+      from the About/Settings UI and README.
+- [ ] `PRIVACY.md`: audio processed on-device, no telemetry, WhisperKit model downloads from
+      HuggingFace, extension notes over `ws://localhost:19876`, Google Slides content never
+      leaves the machine. Required for a Chrome Web Store listing, recommended for the app.
+- [ ] `ITSAppUsesNonExemptEncryption = false` in Info.plist (standard TLS only) and an EAR
+      self-classification note.
+- [ ] Ownership: individual Apple account means AMIRSALAR SOJOUDI is the developer of record and
+      the name users see in Gatekeeper. If CuePrompt belongs to RentRadar Technologies Inc., use
+      an organization account (D-U-N-S) or a written IP assignment.
+- [ ] Trademark check for "CuePrompt" (several projects use the name) before investing in it.
+- [ ] Chrome extension: `icons/` still missing (Chrome refuses to load it), plus privacy policy
+      URL and permission justifications if it is ever published.
+
 ## 2026-12-06 — Notarized releases (branch `feature/notarized-releases`)
 
 Every release through `v0.1.6` was ad-hoc signed: the repo had **zero** Actions secrets

@@ -16,12 +16,14 @@ an ad-hoc build.
 | `APPLE_ID` | Apple ID used for notarization (`amirsalaar@gmail.com`) |
 | `APPLE_ID_PASSWORD` | app-specific password for that Apple ID |
 | `APPLE_TEAM_ID` | `95865DATRD` |
+| `SPARKLE_ED_PRIVATE_KEY` | Ed25519 private seed used to sign the Sparkle appcast |
 
 Account facts for this project:
 
 - Team ID: `95865DATRD` (AMIRSALAR SOJOUDI)
 - Certificate: `Developer ID Application: AMIRSALAR SOJOUDI (95865DATRD)`, valid
   until **2028-01-04**
+- Sparkle public key (`SUPublicEDKey`): `97ttVrA3qY1vzIpr9IHgq9K45fw/0+941eZBPRG2WWs=`
 
 ## One-time setup
 
@@ -119,6 +121,42 @@ spctl --assess --type execute --verbose=2 /Volumes/CuePrompt/CuePrompt.app
    `stapler validate`, and `spctl --assess`.
 6. Builds the DMG, notarizes and staples it too, so the download itself is trusted.
 7. Tags `v$VERSION` and publishes the stapled `.zip` + `.dmg`.
+
+## Sparkle update signing
+
+The updater trusts one Ed25519 key pair:
+
+- public key lives in `SUPublicEDKey` in all three Info.plist locations
+  (`scripts/build.sh`, `.github/workflows/release.yml`, root `Info.plist`)
+- private key lives in the `SPARKLE_ED_PRIVATE_KEY` secret, in the login keychain
+  item **Private key for signing Sparkle updates**, and in your password manager
+
+Every release runs Sparkle's `generate_appcast`, which rewrites `appcast.xml` and
+signs each enclosure. The feed is uploaded as a release asset, so
+`https://github.com/amirsalaar/CuePrompt/releases/latest/download/appcast.xml`
+always serves the newest one. Never hand-edit the appcast: regenerating rewrites
+the signatures.
+
+Export and restore the key with the Sparkle tools:
+
+```bash
+# export (from the keychain) and push to the repo secret
+generate_keys -x /tmp/sparkle.key
+gh secret set SPARKLE_ED_PRIVATE_KEY --repo amirsalaar/CuePrompt < /tmp/sparkle.key
+shred -u /tmp/sparkle.key
+
+# restore on another machine
+generate_keys -f /path/to/exported.key
+```
+
+**Losing the private key is unrecoverable.** Every existing install pins the
+current public key, so a new key cannot sign their updates. Recovering means a
+manual reinstall for every user.
+
+Rotating the key: Sparkle 2.10 supports a single `SUPublicEDKey`. Generate a new
+pair, ship one release whose appcast is still signed with the **old** key but
+whose app embeds the **new** public key, then switch the secret and public key for
+the release after that.
 
 ## Rotating the certificate
 

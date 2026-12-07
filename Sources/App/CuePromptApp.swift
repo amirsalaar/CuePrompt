@@ -21,6 +21,13 @@ struct CuePromptApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
 
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    appState.updateController.checkForUpdates()
+                }
+                .disabled(!appState.updateController.canCheckForUpdates)
+            }
+
             CommandMenu("Prompter") {
                 Button("Present") {
                     appState.startPresenting()
@@ -108,6 +115,9 @@ private struct RootView: View {
         appState.windowManager.setContentView(
             PrompterContentView(appState: appState)
         )
+        // Sparkle refuses to start before the app has finished launching; this is
+        // the first point where the window exists.
+        appState.updateController.start()
         didSetup = true
 
         // --simulate flag: auto-load test text and start simulated speech

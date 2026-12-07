@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem?
@@ -49,6 +50,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(NSMenuItem(title: "Show Window", action: #selector(showMainWindow), keyEquivalent: ""))
         menu.addItem(NSMenuItem(title: "Settings...", action: #selector(openSettings), keyEquivalent: ","))
         menu.addItem(NSMenuItem.separator())
+        menu.addItem(
+            NSMenuItem(
+                title: "Check for Updates...",
+                action: #selector(checkForUpdates),
+                keyEquivalent: ""
+            )
+        )
+        menu.addItem(NSMenuItem.separator())
         menu.addItem(NSMenuItem(title: "Quit CuePrompt", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
 
         for item in menu.items {
@@ -81,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if window is NSPanel { continue }
             window.makeKeyAndOrderFront(nil)
         }
+    }
+
+    @objc private func checkForUpdates() {
+        appState?.updateController.checkForUpdates()
     }
 
     @objc private func openSettings() {

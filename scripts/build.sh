@@ -50,6 +50,14 @@ find "$BIN_DIR" -maxdepth 1 -type d -name "*.bundle" -print0 | while IFS= read -
   cp -R "$bundle" CuePrompt.app/Contents/Resources/
 done
 
+# Sparkle ships as a dynamic framework. Embed it and add the rpath SwiftPM does
+# not add for a hand-assembled bundle, or the app fails to launch with a dyld error.
+mkdir -p CuePrompt.app/Contents/Frameworks
+ditto "$BIN_DIR/Sparkle.framework" CuePrompt.app/Contents/Frameworks/Sparkle.framework
+if ! otool -l CuePrompt.app/Contents/MacOS/CuePrompt | grep -q "@executable_path/../Frameworks"; then
+  install_name_tool -add_rpath @executable_path/../Frameworks CuePrompt.app/Contents/MacOS/CuePrompt
+fi
+
 # Generate app icon from source PNG (shared with the release workflow)
 echo "Generating app icon..."
 "$SCRIPT_DIR/make-icon.sh" CuePrompt.app/Contents/Resources
@@ -84,6 +92,16 @@ cat > CuePrompt.app/Contents/Info.plist <<EOF
     <string>CuePrompt uses speech recognition to match your spoken words to your script. All recognition happens on-device.</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/amirsalaar/CuePrompt/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>97ttVrA3qY1vzIpr9IHgq9K45fw/0+941eZBPRG2WWs=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
 </dict>
 </plist>
 EOF
@@ -91,6 +109,7 @@ EOF
 # Code sign
 ENTITLEMENTS="$SCRIPT_DIR/../Entitlements/CuePrompt.entitlements"
 SIGNING_IDENTITY="$(cueprompt_detect_signing_identity || true)"
+
 SIGNING_NAME="$(cueprompt_detect_signing_identity_name || true)"
 
 if [ -n "$SIGNING_IDENTITY" ]; then

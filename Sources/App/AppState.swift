@@ -19,6 +19,7 @@ func debugLog(_ msg: String) {
 }
 
 /// Root application state. Owns all services and coordinates the app flow.
+@MainActor
 @Observable
 final class AppState {
 
@@ -30,6 +31,7 @@ final class AppState {
     let bridgeCoordinator = BridgeCoordinator()
     let prompterState = PrompterState()
     let permissionManager = PermissionManager()
+    let updateController = UpdateController()
 
     private(set) var speechCoordinator: SpeechCoordinator!
     var settings = AppSettings.load()

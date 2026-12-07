@@ -122,15 +122,47 @@ cueprompt_signature_kind() {
   echo "stable"
 }
 
+# Sparkle's nested components (Autoupdate, Updater.app, XPC services) are shipped
+# ad-hoc signed. They have to be re-signed with the same identity as the app,
+# deepest first, or the framework seal covers an ad-hoc binary and Sparkle's
+# team-ID checks reject the installer connection.
+cueprompt_sign_nested_sparkle() {
+  local framework="$1"
+  local sign_target="$2"
+  local version_dir="$framework/Versions/B"
+
+  [ -d "$framework" ] || return 0
+
+  local args=(--force --options runtime "--preserve-metadata=identifier,entitlements" --sign "$sign_target")
+  if [ "$sign_target" != "-" ]; then
+    args+=(--timestamp)
+  fi
+
+  if [ -f "$version_dir/Autoupdate" ]; then
+    codesign "${args[@]}" "$version_dir/Autoupdate"
+  fi
+  if [ -d "$version_dir/Updater.app" ]; then
+    codesign "${args[@]}" "$version_dir/Updater.app"
+  fi
+  for xpc in "$version_dir/XPCServices/"*.xpc; do
+    [ -d "$xpc" ] && codesign "${args[@]}" "$xpc"
+  done
+  codesign "${args[@]}" "$framework"
+}
+
 cueprompt_sign_app_bundle() {
   local app_path="$1"
   local entitlements_path="$2"
   local identity="${3:-}"
   local sign_target="${identity:--}"
+  local sparkle_framework="$app_path/Contents/Frameworks/Sparkle.framework"
+
+  cueprompt_sign_nested_sparkle "$sparkle_framework" "$sign_target"
 
   if [ "$sign_target" = "-" ]; then
-    codesign --force --deep --sign - --identifier "com.cueprompt.app" "$app_path"
+    codesign --force --sign - --identifier "com.cueprompt.app" "$app_path"
   else
-    codesign --force --deep --sign "$sign_target" --options runtime --entitlements "$entitlements_path" "$app_path"
+    codesign --force --sign "$sign_target" --options runtime --timestamp \
+      --entitlements "$entitlements_path" "$app_path"
   fi
 }

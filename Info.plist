@@ -24,6 +24,16 @@
     <string>CuePrompt uses your microphone to scroll your script as you speak. Audio is processed entirely on your device and never sent to any server.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>CuePrompt uses speech recognition to match your spoken words to your script. All recognition happens on-device.</string>
+    <key>SUFeedURL</key>
+    <string>https://github.com/amirsalaar/CuePrompt/releases/latest/download/appcast.xml</string>
+    <key>SUPublicEDKey</key>
+    <string>97ttVrA3qY1vzIpr9IHgq9K45fw/0+941eZBPRG2WWs=</string>
+    <key>SUEnableAutomaticChecks</key>
+    <true/>
+    <key>SUScheduledCheckInterval</key>
+    <integer>86400</integer>
+    <key>SUAllowsAutomaticUpdates</key>
+    <false/>
     <key>LSUIElement</key>
     <false/>
     <key>NSAppTransportSecurity</key>
