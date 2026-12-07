@@ -48,6 +48,14 @@ account for. (The real crash turned out to be a Swift trap, which also may not l
 Also note `/tmp/cueprompt-debug.log` gets written by the *test suite*, so a stale log there is not
 evidence about the running app.
 
+## `swift build --arch arm64 --arch x86_64` can exit 1 on a good build
+
+SwiftPM 6.1.2 (Xcode 16.4, macOS 15 runners) returns **1** for universal builds while still
+writing a valid binary. Measured on a probe workflow: `build_rc=1`, `lipo -archs` = `x86_64
+arm64`. That is why the release workflow had a bare `|| true` around the build — it hid the
+status instead of explaining it. Validate the artifact (`-f`, `lipo -archs`, later `codesign`)
+and report a nonzero exit as a warning, not as success-by-assumption.
+
 ## `SFSpeechAudioBufferRecognitionRequest.append` retains the request asynchronously
 
 A weak reference to the request is not nil immediately after `append` returns: SFSpeech hands

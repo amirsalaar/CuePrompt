@@ -106,20 +106,39 @@ jobs:
       - name: Run tests
         run: swift test --parallel
 
-      # The universal product directory is toolchain-dependent (`.build/apple/
-      # Products/Release` on older SwiftPM, `.build/out/Products/Release` on
-      # newer), so it is asked for instead of hardcoded.
+      # Two quirks this step works around:
+      #   1. The universal product directory is toolchain-dependent
+      #      (`.build/apple/Products/Release` vs `.build/out/Products/Release`), so
+      #      SwiftPM is asked for it instead of hardcoding a path.
+      #   2. SwiftPM 6.1.2 on the macOS runners exits 1 for `--arch arm64 --arch
+      #      x86_64` even when it writes a valid universal binary (verified on a
+      #      probe run: build_rc=1, `lipo -archs` = `x86_64 arm64`). The product is
+      #      therefore validated directly; the exit code is only a warning.
       - name: Build universal binary
         run: |
-          set -euo pipefail
+          set -uo pipefail
           swift build -c release --arch arm64 --arch x86_64
+          BUILD_STATUS=$?
+
           BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
-          if [ ! -f "$BIN_DIR/$APP_NAME" ]; then
+          BINARY_PATH="$BIN_DIR/$APP_NAME"
+          if [ ! -f "$BINARY_PATH" ]; then
             echo "::error::Binary not found in $BIN_DIR"
             exit 1
           fi
+
+          ARCHS="$(lipo -archs "$BINARY_PATH")"
+          if [[ "$ARCHS" != *arm64* || "$ARCHS" != *x86_64* ]]; then
+            echo "::error::Expected a universal binary, got: $ARCHS"
+            exit 1
+          fi
+
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            echo "::warning::swift build exited $BUILD_STATUS but produced a valid universal binary"
+          fi
+
           echo "BIN_DIR=$BIN_DIR" >> "$GITHUB_ENV"
-          echo "✅ Binary built: $(file "$BIN_DIR/$APP_NAME")"
+          echo "✅ Universal binary built ($ARCHS): $BINARY_PATH"
 
       - name: Create app bundle
         run: |
