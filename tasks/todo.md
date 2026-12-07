@@ -21,8 +21,17 @@
 - [x] Local end-to-end proof: served a signed appcast over `127.0.0.1`, launched a 0.1.6 build
       pointed at it, and Sparkle downloaded 0.2.0, verified the EdDSA signature, ran
       `Autoupdate`, replaced the bundle and relaunched it (bundle now reports 0.2.0).
-- [ ] CI dry run of the new workflow (embedding + signing + appcast) before merging.
-- [ ] Note: `0.1.7` has no updater, so the release that ships this needs one manual install.
+- [x] CI dry run `47753098817` green (0.1.9 build, not published). Artifacts checked locally:
+      `Sparkle.framework` embedded, `@executable_path/../Frameworks` rpath present,
+      `Autoupdate`/`Updater.app`/`Installer.xpc`/framework all signed by
+      `Developer ID Application: AMIRSALAR SOJOUDI (95865DATRD)`, app stapled and
+      `spctl` = `accepted, source=Notarized Developer ID`, `appcast.xml` carries
+      `sparkle:edSignature` and the right `sparkle:version`/`shortVersionString`.
+- [x] `paths-ignore` widened from `*.md` to `**/*.md`: the earlier value only matched
+      root-level markdown, so the docs-only commit `a90aa88` cut an unintended **v0.1.8**
+      (notarized, but without the updater).
+- [ ] Note: `0.1.7` and `0.1.8` have no updater, so the release that ships this needs one
+      manual install.
 
 ### Licensing / legal
 

@@ -19,7 +19,7 @@ on:
     branches:
       - main
     paths-ignore:
-      - "*.md"
+      - "**/*.md"
       - "LICENSE"
   workflow_dispatch:
     inputs:
