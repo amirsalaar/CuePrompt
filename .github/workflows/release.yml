@@ -116,9 +116,14 @@ jobs:
       #      therefore validated directly; the exit code is only a warning.
       - name: Build universal binary
         run: |
+          # Actions runs this with `bash -e`, so -e is switched off around the build
+          # before the status is captured; otherwise the wrapper aborts the step
+          # before the binary can be validated.
           set -uo pipefail
+          set +e
           swift build -c release --arch arm64 --arch x86_64
           BUILD_STATUS=$?
+          set -e
 
           BIN_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
           BINARY_PATH="$BIN_DIR/$APP_NAME"
